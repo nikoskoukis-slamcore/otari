@@ -49,6 +49,7 @@ Run Otari with your own database and provider keys.
 - Budget checks before spend and usage records after settlement
 - Local routing policies for failover, conditional selection, traffic splitting, and spill-over past a rate limit
 - Optional code execution, web search, MCP, inference guardrails, and file understanding
+- [An MCP server of its own](docs/read-otari-from-your-agent.md), so your agent can read usage and manage MCP servers
 
 ## Quickstart
 

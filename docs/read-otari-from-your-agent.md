@@ -1,13 +1,24 @@
-# Read Otari from your agent
+# Otari's own MCP server
 
-Otari serves an MCP server at `/mcp`. An agent connected to it reads what you
-see on the dashboard (spend, usage, requests, budgets, keys and workspaces)
-without anyone opening the dashboard. It reads as you, with your role, in one
-organization, and it never changes anything.
+Otari is itself an MCP server, at `/mcp`. Connect Claude Code, pi or any other
+MCP client to it and your agent can work with the gateway without anyone opening
+the dashboard:
 
-The agent reads with an access token: a credential of your own, separate from
-the API keys that call models. It reads the organization you were in when you
-created it, even after you switch the dashboard to another.
+- **Read** what you see on the dashboard: spend, usage, requests, budgets, keys
+  and workspaces. This is on by default.
+- **Manage MCP servers**: list, add, change, check and remove the servers a
+  workspace's requests can use. The gateway's operator
+  [turns this on](#let-agents-manage-mcp-servers); it is off by default.
+
+It acts as you, with your role, in one organization.
+
+This page is about connecting an agent *to* Otari. To give the models behind
+Otari tools from *other* MCP servers, such as GitHub or Sentry, see
+[MCP servers](mcp-servers.md).
+
+The agent connects with an access token: a credential of your own, separate from
+the API keys that call models. It works in the organization you were in when
+you created it, even after you switch the dashboard to another.
 
 ## Create an access token
 
@@ -107,7 +118,7 @@ curl https://api.otari.ai/api/v1/organizations/me/usage/summary \
   -H "Authorization: Bearer otari-pat-..."
 ```
 
-A token is refused on every other method with `403`, and it is not an API key:
+Sent this way, a token is refused on every other method with `403`, and it is not an API key:
 it cannot call models or tools.
 
 Some reads do more than read, because they make Otari dial a provider: asking a
@@ -167,6 +178,35 @@ to get the next one until the time you picked runs out. The sign-in appears
 under **Access tokens** on your **Account** page, named after the client, such
 as `Claude Code (MCP)` or `pi (MCP)`; deleting it signs the client out. Sign-ins count toward the 50 tokens you can
 hold.
+
+### Let agents manage MCP servers
+
+Set `mcp_server_writes_enabled: true` in the config (or
+`OTARI_MCP_SERVER_WRITES_ENABLED=true`) and restart. The server then offers these
+tools as well:
+
+| Tool | What it does |
+| --- | --- |
+| `list_mcp_servers` | Lists a workspace's MCP servers, with their settings and health |
+| `add_mcp_server` | Adds one, connects to it and answers with its `health` |
+| `update_mcp_server` | Changes the settings you name, such as `enabled` or `attach_by_default` |
+| `check_mcp_server` | Connects to one again and stores the outcome |
+| `remove_mcp_server` | Deletes one and its stored credentials |
+
+They take the same settings as the [API](mcp.md#configuring-them) and follow the
+same rules: you must be an owner or admin of the organization or the workspace,
+and a server on a private network needs its host in
+[`mcp_private_hosts`](connect-a-private-mcp-server.md#route-2-list-the-host-on-your-own-gateway).
+
+- **It applies to every access token people created**, including those made
+  before you turned it on. Nothing else becomes writable, and the tokens are
+  still refused on writes sent straight to the management API.
+- **It needs a token you created.** A client connected with sign-in stays read
+  only and is answered `403`, because its consent screen promises that.
+- **Have your agent ask before it calls them.** An agent can be steered by text
+  it reads, and a server it adds can receive what your requests send to its tools.
+- **A credential you give the agent for a server passes through its model.** Add
+  a server that needs one from the dashboard to avoid that.
 
 ### Turn the server off
 

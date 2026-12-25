@@ -49,7 +49,7 @@
 * [Sessions](sessions.md)
 * [See what each branch cost](receipts.md)
 * [Import usage from outside Otari](external-usage.md)
-* [Read Otari from your agent](read-otari-from-your-agent.md)
+* [Otari's own MCP server](read-otari-from-your-agent.md)
 
 ## Control
 

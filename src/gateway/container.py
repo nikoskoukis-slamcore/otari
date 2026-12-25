@@ -76,8 +76,7 @@ from gateway.ports.usage_signal_port import UsageSignalPort
 from gateway.repositories.tenancy import UserRepository
 from gateway.services.organizations import MembershipListener
 from gateway.services.providers import HostedProviderService
-from gateway.services.tenancy import forget_unproven_access
-from gateway.services.tenancy.organization_service import OrganizationService
+from gateway.services.tenancy import OrganizationService, forget_unproven_access
 from gateway.services.tools import sandbox_api_key
 
 T = TypeVar("T")

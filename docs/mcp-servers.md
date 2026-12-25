@@ -2,6 +2,8 @@
 
 MCP servers allow requests from a workspace to connect to external tools and services. A server added here belongs to the workspace, so you can control which MCP tools are available to requests within it. How requests use MCP servers is described in [MCP](mcp.md).
 
+Otari also has an MCP server of its own, which lets your agent read your usage and, where the operator allows it, manage the servers on this page. See [Otari's own MCP server](read-otari-from-your-agent.md).
+
 An organization can also add a server once for every workspace. Its owners and admins do that from the account menu, under **Organization settings** → **MCP servers**, as described in [Share an MCP server with every workspace](share-an-mcp-server-with-every-workspace.md).
 
 ## Connect a server

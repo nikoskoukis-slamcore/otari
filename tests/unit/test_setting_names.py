@@ -118,6 +118,7 @@ _SETTING_NAMES = frozenset(
         "mcp_catalog_sync",
         "mcp_catalog_sync_interval_hours",
         "mcp_server_enabled",
+        "mcp_server_writes_enabled",
         "metrics_require_api_key",
         "model_cache_ttl_seconds",
         "model_capabilities",

@@ -95,7 +95,8 @@ finds Otari's sign-in from the server's 401 (RFC 9728 and RFC 8414) and
 registers itself at `POST /api/v1/oauth/apps/register` (RFC 7591) with a name
 and its callbacks, which must be HTTPS or loopback HTTP.
 
-What such a client is approved for is never an API key. It signs in as the
+What such a client is approved for is never an API key, and never a change, even
+where `mcp_server_writes_enabled` is on. It signs in as the
 approving person, read-only, in the organization the consent screen names, so
 the screen asks only how long the sign-in lasts (1 to 90 days, whatever the link
 suggests), names the client as unverified, and shows no workspace or spending

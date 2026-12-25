@@ -86,4 +86,4 @@ by its source and does not use a budget (see
 The same spend, requests and traces are readable from Claude Code, pi or any
 other MCP client, so you can ask "what did we spend on each model last week?"
 or "why did this request fail?" without leaving your editor. Connect it with an
-access token: see [Read Otari from your agent](read-otari-from-your-agent.md).
+access token: see [Otari's own MCP server](read-otari-from-your-agent.md).

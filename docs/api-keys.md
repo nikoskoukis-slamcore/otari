@@ -9,7 +9,7 @@ accepted headers are in [Base URL](api-reference.md#base-url) and
 [Authentication](api-reference.md#authentication).
 
 To read the dashboard's data from an agent or a script rather than call models,
-use an access token instead: see [Read Otari from your agent](read-otari-from-your-agent.md).
+use an access token instead: see [Otari's own MCP server](read-otari-from-your-agent.md).
 
 ## Create a key
 

@@ -1,8 +1,11 @@
 """Otari's own MCP server at ``/mcp``: what a person sees on the dashboard, for their agents to read.
 
-Every tool is one read of the management API, made in-process with the caller's personal access
-token, so what a tool answers is exactly what the route answers that person: the same scope, the
-same role checks and the same refusals. Nothing here decides who may see what.
+Every tool calls the management API in-process with the caller's personal access token, so what a
+tool answers is exactly what the route answers that person: the same scope, the same role checks
+and the same refusals. Nothing here decides who may see or change what.
+
+The tools only read, unless ``mcp_server_writes_enabled`` adds the ones that manage a workspace's
+MCP servers.
 
 The transport is stateless streamable HTTP with JSON responses, so any replica answers any call.
 A call without a live token is answered 401 naming this server's protected-resource metadata
@@ -13,8 +16,9 @@ itself and have its person sign in rather than be handed a token.
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import Annotated, Any
 from urllib.parse import quote
 
@@ -33,10 +37,16 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from gateway.api.deps import build_personal_access_token_service, oauth_app_issuer, reading_through_mcp
+from gateway.api.deps import (
+    build_personal_access_token_service,
+    oauth_app_issuer,
+    reading_through_mcp,
+    writing_through_mcp,
+)
 from gateway.auth.models import MCP_ACCESS_TOKEN_PREFIX, PERSONAL_ACCESS_TOKEN_PREFIX
 from gateway.core.config import API_ROOT, GatewayConfig
 from gateway.core.unit_of_work import create_unit_of_work
+from gateway.services.tenancy.workspace_mcp_server_service import WorkspaceMcpServerCreate, WorkspaceMcpServerUpdate
 from gateway.version import __version__
 
 MCP_PATH = "/mcp"
@@ -55,7 +65,19 @@ organization's spend, usage, requests, budgets, keys and workspaces, exactly as 
 shows them. Dates are ISO 8601. Money is USD. Start with get_overview or get_usage_summary; use \
 api_get for any other GET endpoint of the management API."""
 
+_WRITE_INSTRUCTIONS = """\
+Access to an Otari AI gateway, as the person whose access token you hold. You can read their \
+organization's spend, usage, requests, budgets, keys and workspaces, exactly as their dashboard \
+shows them, and manage the MCP servers of a workspace they administer; nothing else can be changed. \
+Dates are ISO 8601. Money is USD. Start with get_overview or get_usage_summary, or list_workspaces and \
+list_mcp_servers before changing a server; use api_get for any other GET endpoint of the management API."""
+
 _READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+# Adding, changing or checking a server makes Otari connect to it.
+_ADDS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True)
+_CHANGES = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True)
+_CHECKS = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True)
+_REMOVES = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False)
 
 WorkspaceId = Annotated[
     str | None, Field(description="Narrow to one workspace (a UUID from list_workspaces). Omit for every one.")
@@ -67,6 +89,8 @@ ApiKeyIds = Annotated[list[str] | None, Field(description="Only these API key ID
 UserIds = Annotated[list[str] | None, Field(description="Only these user IDs.")]
 Skip = Annotated[int, Field(ge=0, description="Rows to skip, for paging.")]
 Limit = Annotated[int, Field(ge=1, le=200, description="Rows to return.")]
+TargetWorkspaceId = Annotated[uuid.UUID, Field(description="The workspace, from list_workspaces.")]
+McpServerId = Annotated[uuid.UUID, Field(description="The MCP server, from list_mcp_servers.")]
 
 
 class _AccessTokenVerifier:
@@ -114,8 +138,8 @@ def _refusal(response: httpx.Response) -> str:
     return f"Otari answered {response.status_code}: {detail if isinstance(detail, str) else response.reason_phrase}"
 
 
-def build_mcp_server(app: ASGIApp) -> MCPServer[Any]:
-    """The MCP server, whose tools read through ``app`` with the caller's own token."""
+def build_mcp_server(app: ASGIApp, *, writes_enabled: bool = False) -> MCPServer[Any]:
+    """The MCP server, whose tools call ``app`` with the caller's own token."""
     # MCPServer calls logging.basicConfig with a Rich handler on the root logger, which would print every
     # library's INFO lines beside Otari's own logging, so the root logger is put back as it was.
     root = logging.getLogger()
@@ -123,32 +147,42 @@ def build_mcp_server(app: ASGIApp) -> MCPServer[Any]:
     server: MCPServer[Any] = MCPServer(
         name="otari",
         title="Otari",
-        instructions=_INSTRUCTIONS,
+        instructions=_WRITE_INSTRUCTIONS if writes_enabled else _INSTRUCTIONS,
         version=__version__,
     )
     root.handlers[:] = handlers
     root.setLevel(level)
 
-    async def fetch(path: str, params: dict[str, Any] | None = None) -> httpx.Response:
-        """One management GET, answered in-process by the app with the token this call came in with."""
+    async def send(
+        method: str, path: str, *, params: dict[str, Any] | None = None, body: dict[str, Any] | None = None
+    ) -> httpx.Response:
+        """One management request, answered in-process by the app with the token this call came in with."""
         access = get_access_token()
         if access is None:
             raise ToolError("Not authenticated")
         # ASGITransport awaits the app directly, so httpx's own timeout never fires here.
         try:
-            with reading_through_mcp():
+            with reading_through_mcp(), nullcontext() if method == "GET" else writing_through_mcp():
                 async with (
                     asyncio.timeout(_LOOPBACK_TIMEOUT_SECONDS),
                     httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=_LOOPBACK_BASE_URL) as client,
                 ):
-                    response = await client.get(
-                        f"{API_ROOT}{path}", params=params, headers={"Authorization": f"Bearer {access.token}"}
+                    response = await client.request(
+                        method,
+                        f"{API_ROOT}{path}",
+                        params=params,
+                        json=body,
+                        headers={"Authorization": f"Bearer {access.token}"},
                     )
         except TimeoutError:
-            raise ToolError(f"Otari did not answer within {_LOOPBACK_TIMEOUT_SECONDS} seconds") from None
+            unknown = "" if method == "GET" else "; the change may still have been made, so read it back first"
+            raise ToolError(f"Otari did not answer within {_LOOPBACK_TIMEOUT_SECONDS} seconds{unknown}") from None
         if response.is_error:
             raise ToolError(_refusal(response))
         return response
+
+    async def fetch(path: str, params: dict[str, Any] | None = None) -> httpx.Response:
+        return await send("GET", path, params=params)
 
     async def get(path: str, params: dict[str, Any] | None = None) -> str:
         return _render(_document(await fetch(path, params)))
@@ -271,6 +305,42 @@ def build_mcp_server(app: ASGIApp) -> MCPServer[Any]:
             raise ToolError("The path must be a plain path below /api/v1")
         return await get(path, query)
 
+    if not writes_enabled:
+        return server
+
+    def servers_path(workspace_id: uuid.UUID, server_id: uuid.UUID | None = None) -> str:
+        path = f"/workspaces/{workspace_id}/mcp-servers"
+        return path if server_id is None else f"{path}/{server_id}"
+
+    @server.tool(annotations=_READ_ONLY, structured_output=False)
+    async def list_mcp_servers(workspace_id: TargetWorkspaceId, skip: Skip = 0, limit: Limit = 100) -> str:
+        """The MCP servers a workspace's requests can use, with their IDs, settings and health."""
+        return await get(servers_path(workspace_id), _params(skip=skip, limit=limit))
+
+    @server.tool(annotations=_ADDS, structured_output=False)
+    async def add_mcp_server(workspace_id: TargetWorkspaceId, settings: WorkspaceMcpServerCreate) -> str:
+        """Add an MCP server to a workspace. It is stored even when Otari cannot reach it, so read health."""
+        body = settings.model_dump(mode="json", exclude_unset=True)
+        return _render(_document(await send("POST", servers_path(workspace_id), body=body)))
+
+    @server.tool(annotations=_CHANGES, structured_output=False)
+    async def update_mcp_server(
+        workspace_id: TargetWorkspaceId, server_id: McpServerId, changes: WorkspaceMcpServerUpdate
+    ) -> str:
+        """Change only the settings given, such as enabled or attach_by_default, of a workspace's MCP server."""
+        body = changes.model_dump(mode="json", exclude_unset=True)
+        return _render(_document(await send("PATCH", servers_path(workspace_id, server_id), body=body)))
+
+    @server.tool(annotations=_CHECKS, structured_output=False)
+    async def check_mcp_server(workspace_id: TargetWorkspaceId, server_id: McpServerId) -> str:
+        """Connect to a workspace's MCP server now, list its tools and store the outcome as its health."""
+        return _render(_document(await send("POST", f"{servers_path(workspace_id, server_id)}/check")))
+
+    @server.tool(annotations=_REMOVES, structured_output=False)
+    async def remove_mcp_server(workspace_id: TargetWorkspaceId, server_id: McpServerId) -> str:
+        """Delete an MCP server and its stored credentials from a workspace. This cannot be undone."""
+        return _render(_document(await send("DELETE", servers_path(workspace_id, server_id))))
+
     return server
 
 
@@ -327,7 +397,7 @@ class McpEndpoint:
 
 def mount_mcp_server(app: FastAPI, config: GatewayConfig) -> McpEndpoint:
     """Serve ``/mcp`` and the metadata an MCP client discovers Otari's sign-in from, on ``app``."""
-    endpoint = McpEndpoint(build_mcp_server(app), config)
+    endpoint = McpEndpoint(build_mcp_server(app, writes_enabled=config.mcp_server_writes_enabled), config)
     app.router.routes.append(Route(MCP_PATH, endpoint, methods=["GET", "POST", "DELETE"], include_in_schema=False))
 
     async def resource_metadata(request: Request) -> JSONResponse:

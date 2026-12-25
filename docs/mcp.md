@@ -1,7 +1,8 @@
 # MCP
 
 Otari lets `/api/v1/chat/completions`, `/api/v1/messages`, and `/api/v1/responses` use
-tools exposed by MCP servers.
+tools exposed by MCP servers. To connect an agent to Otari itself over MCP
+instead, see [Otari's own MCP server](read-otari-from-your-agent.md).
 
 Add MCP as a top-level request field, not a `tools` entry.
 
@@ -94,6 +95,9 @@ servers by id. It treats a disabled server differently: its endpoints answer
 `404` for it, where the managed loop skips it.
 
 ### Configuring them
+
+An agent can manage them too, through
+[Otari's own MCP server](read-otari-from-your-agent.md#let-agents-manage-mcp-servers).
 
 The dashboard manages them under **MCP servers**, which acts on the
 workspace the switcher has selected. Everything below is the same thing over the

@@ -117,8 +117,8 @@ function TokenCreated({
         />
         <CopyField label="MCP server" value={mcpUrl} />
         <p className="text-sm text-muted">
-          It reads what you can see on this dashboard and never changes
-          anything. Send it as{" "}
+          It reads what you can see on this dashboard. It changes nothing,
+          unless this gateway lets agents manage MCP servers. Send it as{" "}
           <code className="font-mono text-xs">Authorization: Bearer</code> to
           the MCP server or the management API.
         </p>
@@ -128,8 +128,9 @@ function TokenCreated({
 }
 
 /**
- * The identity's own access tokens: read-only credentials an agent or a script
- * reads the dashboard's data with, as this person.
+ * The identity's own access tokens: credentials an agent or a script reads the
+ * dashboard's data with, as this person. Their only writes are the MCP server
+ * tools a deployment can turn on.
  */
 export function AccessTokensCard() {
   const tokens = useAccessTokens()
@@ -195,7 +196,8 @@ export function AccessTokensCard() {
         <p className="max-w-3xl text-sm text-muted">
           Let an agent or a script read what you can see in this organization,
           through the MCP server or the API, even after you switch to another. A
-          token never changes anything.
+          token changes nothing, unless this gateway lets agents manage MCP
+          servers.
         </p>
 
         <ErrorBanner error={tokens.error} />

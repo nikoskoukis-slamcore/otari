@@ -59,6 +59,7 @@ from gateway.api.deps.auth import (
     verify_catalog_reader_or_public,
     verify_master_key,
     verify_service_key,
+    writing_through_mcp,
 )
 from gateway.api.deps.batches import BatchResultsServiceDep, build_batch_results_service, get_batch_results_service
 from gateway.api.deps.budgets import (
@@ -1395,6 +1396,7 @@ __all__ = [
     "verify_catalog_reader",
     "verify_catalog_reader_or_public",
     "verify_master_key",
+    "writing_through_mcp",
     "verify_service_key",
     "workspace_keeps_trace_content",
     "workspace_members",

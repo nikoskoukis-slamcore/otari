@@ -65,7 +65,18 @@ class IdentitySettings(BaseModel):
         default=True,
         description=(
             "Serve Otari's own MCP server at /mcp, where an agent holding a person's access token reads "
-            "what that person sees on the dashboard. Read only. Asked once at startup."
+            "what that person sees on the dashboard. Read only unless mcp_server_writes_enabled is on. "
+            "Asked once at startup."
+        ),
+    )
+
+    mcp_server_writes_enabled: Annotated[bool, Shown(SettingsGroup.GENERAL)] = Field(
+        default=False,
+        description=(
+            "Let an agent holding an access token its person created add, change, check and remove a "
+            "workspace's MCP servers through Otari's own MCP server, with that person's role. Applies to "
+            "every such token, existing ones included; an MCP client that signed in stays read only. "
+            "Asked once at startup."
         ),
     )
 

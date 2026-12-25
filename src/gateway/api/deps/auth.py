@@ -421,10 +421,12 @@ def cookie_may_authenticate(request: Request, config: GatewayConfig) -> bool:
     return bool(origin) and origin != "*" and origin in config.cors_allow_origins
 
 
-# Methods a personal access token may authenticate: it reads as its owner and never writes.
+# Methods an access token may authenticate anywhere: it reads as its owner.
 _READ_METHODS = frozenset({"GET", "HEAD"})
 # Set while an MCP tool reads the management API, the one place an MCP client's access token is good.
 _through_mcp: ContextVar[bool] = ContextVar("through_mcp", default=False)
+# Set while an MCP tool makes the one write it exists for, the only write a person's own token may authenticate.
+_writing_through_mcp: ContextVar[bool] = ContextVar("writing_through_mcp", default=False)
 
 
 @contextmanager
@@ -435,6 +437,20 @@ def reading_through_mcp() -> Iterator[None]:
         yield
     finally:
         _through_mcp.reset(reset)
+
+
+@contextmanager
+def writing_through_mcp() -> Iterator[None]:
+    """Admit a personal access token on the write an MCP tool makes inside this block.
+
+    An MCP client's access token stays refused: its person approved a client nobody has
+    verified, on a consent screen that says it cannot change anything.
+    """
+    reset = _writing_through_mcp.set(True)
+    try:
+        yield
+    finally:
+        _writing_through_mcp.reset(reset)
 
 
 def _presented_access_token(request: Request) -> str | None:
@@ -483,7 +499,7 @@ def refuse_access_tokens(request: Request) -> None:
 
 
 async def _resolve_personal_access_token(request: Request, uow: UnitOfWork, token: str) -> TenancyUser:
-    """The identity an access token speaks for, in its organization, on a read; refused otherwise."""
+    """The identity an access token speaks for, in its organization, on a read or an MCP tool's write."""
     if token.startswith(MCP_ACCESS_TOKEN_PREFIX) and not _through_mcp.get():
         record_auth_failure("mcp_access_token_outside_mcp")
         raise HTTPException(
@@ -496,7 +512,8 @@ async def _resolve_personal_access_token(request: Request, uow: UnitOfWork, toke
     if identity is None:
         record_auth_failure("invalid_personal_access_token")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token")
-    if request.method not in _READ_METHODS:
+    may_write = _writing_through_mcp.get() and token.startswith(PERSONAL_ACCESS_TOKEN_PREFIX)
+    if request.method not in _READ_METHODS and not may_write:
         record_auth_failure("personal_access_token_write")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access tokens are read-only")
     request.state.personal_access_token = True
@@ -525,7 +542,8 @@ async def get_session_identity(
     Sec-Fetch-Site check is belt-and-braces for clients that send the header.
 
     A personal access token in a header credential authenticates the same way, as
-    the person who holds it in the organization it was made for, but only for a read:
+    the person who holds it in the organization it was made for, but only for a read
+    or a write one of Otari's own MCP tools makes:
     it is how an agent reads what its owner sees on the dashboard without holding
     their session. An MCP client's access token does too, only through ``/mcp``.
     """
